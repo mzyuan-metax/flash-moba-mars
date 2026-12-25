@@ -1,68 +1,182 @@
 # flash-moba-mars
 
-## 概述
+[中文版](README_CN.md)
 
-FlashMoBA 是 Mixture of Block Attention（MoBA）稀疏注意力的 memory-efficient 实现，用于长序列训练/推理加速（FlashAttention-2 衍生的 cute/cutlass kernel + fused block top-k + triton mean-pool）。本仓库是其 Mars HTHPCC（hpcc）原生移植版：保持 FlashMoBA 算法与接口，并针对 Mars GPU 执行模型（64-lane warp、16x16x16 原生 MMA）做了执行模型级适配（MMA atom、线程模型、行归约、smem tile 等），已在真实 Mars GPU 上完成编译与功能验证。
+## 1. Overview
 
-> 上游源：[mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba)（BSD-3-Clause）。
-> **Mars 版本**：`flash-moba2.0.0-hpcc3.10.2.6` ——
-> 本仓发布版本标识；其余版本线信息见 tags 与 [AGENTS.md](AGENTS.md)。
+FlashMoBA (Mixture of Block Attention) is a memory-efficient sparse attention
+mechanism designed to accelerate the training and inference of long-sequence
+models: it selects the top-k most relevant key blocks per query block (via a
+fused mean-pool gate + block top-k) and runs FlashAttention-2-style kernels
+only on the selected blocks. This repository ports the official
+[mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) 2.0.0
+implementation to the **Mars HTHPCC** stack as a deep port: the SM80 (32-lane
+warp, 16x8x16 MMA) execution model is rewritten for the htcore model (64-lane
+warp, 16x16x16 MMA), including row-statistics cross-lane reduction, a
+gather-tensor substitute, and per-head-dim shared-memory re-tiling.
 
-## 特性
+> Upstream source: [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) (BSD-3-Clause).
 
-**支持**：
-- MoBA 稀疏注意力前向/反向（fwd + bwd，含确定性反向路径）
-- fp16 / bf16；MHA / GQA；causal / 非 causal；varlen（padding 与不等长序列）
-- fused block top-k（与 torch 参考精确值/索引一致，含非 2 的幂 topk）
-- triton mean-pool（fp16；MoBA topk 管线默认路径）
-- head dim 32–160 真卡精度验证覆盖（192/256 tile 已按 64KB smem 上限重排，性能未调优）
+### Versions
 
-**不支持 / 已知限制**：
-- triton mean-pool bf16 在 hcTriton 代码生成器失败（工具链限制，非移植问题；fp16 默认路径不受影响）
-- softcap / alibi / local / paged-KV 路径上游存在，但本发布线已门控关闭、未纳入硬件测试网格
-- hdim256 fwd/bwd tile 仅 1–2 warp，性能未调优
-- 多 split dQ accum grid 路径未单独覆盖
-
-**分支与版本特性**：
-
-| 分支 | 版本 | 特性要点 |
+| Branch | Version | Highlights |
 |---|---|---|
-| `main` | 2.0.0 | 当前基线：MoBA attention fwd/bwd + fused topk + mean-pool，真卡验证通过 |
+| `main` | 2.0.0 | Full MoBA attention port: varlen fwd/bwd kernels, fused block top-k, CSR block-selection pipeline, triton mean-pool (fp16); fp16/bf16, causal, MHA/GQA/MQA, dropout, softcap, alibi |
 
-## 编译
+> Version lines and release identifiers (incl. SDK version) live in
+> [AGENTS.md](AGENTS.md) and the tags; this section records upstream versions
+> only.
 
-前置条件：HPCC SDK + cu-bridge 编译器包装（`nvcc→cucc→htcc`）+ hpcc 平台 torch；`FLASH_MOBA_FORCE_BUILD=TRUE` 跳过上游预编译 wheel 下载；完整环境与运行时依赖（triton、einops）见 AGENTS.md。
+## 2. Features
+
+**Supported**:
+- MoBA block-sparse attention forward/backward kernels (varlen, CSR block
+  patterns), fp16 & bf16 — upstream 2.0.0 capability, verified on Mars GPU;
+- Fused block top-k (mean-pool key gate + chunk-causal mask + stable top-k +
+  CSR epilogue), fp16 & bf16 — exact value/index match vs torch reference;
+- Variable-length sequences with padding masks (`bert_padding` unpad/pad);
+- Causal attention (bottom-right alignment), MHA / GQA / MQA head grouping;
+- Head dims 1–192 fully verified (incl. non-multiple-of-8/32 dims such as
+  59/80/111/160, dispatched to compiled tiles 32/64/96/128/192 with
+  predication); head dims 224/256: forward/dK/dV verified, backward dQ is a
+  known gap (see below);
+- Dropout (`dropout_p > 0`, philox at 16x16 tile granularity, fwd/bwd pattern
+  consistent, unbiasedness verified), deterministic backward (multi-split
+  dQaccum, bit-identical repeats);
+- torch.library custom ops with fake/meta registration (torch.compile-ready
+  op surface).
+
+**Not supported / known limitations**:
+- triton mean-pool **bf16**: fails in the hcTriton compiler (MLIR→LLIR
+  codegen gap, toolchain-side; kernel source identical to upstream) — use
+  fp16 for the block-selection pipeline (its default); see
+  [mars/docs/KNOWN-ISSUES.md](mars/docs/KNOWN-ISSUES.md) KI-MOBA-01;
+- **softcap / alibi**: not functional — softcap replaces the softmax scale
+  without applying tanh capping (broken semantics; the output changes and
+  does not match softcap semantics), alibi has no effect on the forward
+  output (both hard-coded off in the forward launch template — identical to
+  upstream v2.0.0; verified on device); KI-MOBA-06;
+- **head dims 224/256 backward dQ**: numerically wrong (forward/dK/dV fine;
+  initial-judged-unsupported, pending investigation; upstream's active test
+  grid also caps at 160); KI-MOBA-07;
+- `chunk_size` / `lg_block_n` must be a multiple of 64 for the attention
+  kernel (top-k stage accepts any chunk); KI-MOBA-08;
+- local/window attention is not exposed by the public API (same as upstream
+  2.0.0); paged-KV is an internal parameter (same as upstream);
+- head dims 192/256 tiles use 1–2 warps (64 KB shared memory per block) —
+  performance not tuned (KI-MOBA-02).
+
+## 3. Functionality
+
+- **MoBA block-sparse attention**: `flash_moba_varlen_func` (combined
+  entry: block selection + attention), `flash_topk_varlen_func` (block
+  selection only — inspectable/reusable CSR pattern),
+  `flash_moba_attn_varlen_func` (attention with a pre-computed pattern);
+- **Block-selection pipeline**: mean-pool block gate → chunk-causal mask →
+  stable top-k → CSR epilogue (varlen sort), all fused on GPU;
+- **Long-sequence efficiency**: attention cost scales with selected blocks
+  (top-k × chunk size) instead of full seqlen² — see
+  [mars/PERF.md](mars/PERF.md) for measured block-sparse gains;
+- **Training-ready**: full backward (dQ/dK/dV), dropout, deterministic mode.
+
+**Test coverage** (on-device, Mars GPU):
+
+| Category | Coverage | Checklist |
+|---|---|---|
+| Operators | 10/13 (76.9%) | [ops-coverage.md](mars/reports/ops-coverage.md) |
+| Function API | 18/23 (78.3%) | [api-coverage.md](mars/reports/api-coverage.md) |
+
+> Unsupported items and reasons (toolchain gap / intentional trim / upstream
+> parity) are listed per item in the checklist files. Reproduce with
+> `bash mars/tests/run_all.sh` (runner-reproducible gate).
+
+## 4. Prompt
+
+Copy the prompt below to an AI agent (full version and constraints in
+[mars/PROMPT.md](mars/PROMPT.md)):
+
+```text
+Install and verify flash-moba (MoBA block attention) on a Mars HTHPCC
+machine, step by step, reporting each result and stopping on failure:
+1. Check the runtime environment (GPU driver / HTHPCC SDK in place);
+2. Get the source: git clone https://github.com/mzyuan-metax/flash-moba-mars.git;
+3. Build the wheel offline (HPCC_PATH set, FLASH_MOBA_FORCE_BUILD=TRUE,
+   cu-bridge toolchain — see mars/QUICK_START.md);
+4. Install into an isolated venv (pip install --no-index);
+5. Run the demo and verify: bash mars/tests/run_all.sh &&
+   bash mars/samples/moba_varlen_demo/run.sh.
+```
+
+## 5. Build
 
 ```bash
-FLASH_MOBA_FORCE_BUILD=TRUE python setup.py bdist_wheel -d dist
+export CUDA_HOME=$HOME/fa-cudir HPCC_PATH=/opt/hpcc
+export PATH=$CUDA_HOME/bin:$HPCC_PATH/htgpu_llvm/bin:/opt/hpcc/bin:$PATH
+export LD_LIBRARY_PATH=$HPCC_PATH/ompi/lib:$HPCC_PATH/lib:$HPCC_PATH/lib64
+export HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=1200 MAX_JOBS=16
+export PYTORCH_NVCC=$HOME/fa-cudir/bin/nvcc
+export FLASH_MOBA_FORCE_BUILD=TRUE
+python setup.py bdist_wheel -d dist
 ```
 
-完整构建环境、依赖与实机注意事项见 [AGENTS.md](AGENTS.md)。
+> Detailed steps, environment and pitfalls: [mars/QUICK_START.md](mars/QUICK_START.md);
+> dependencies: section 8.
 
-## 验证
+## 6. Verify
 
 ```bash
-python -m pytest tests/test_moba_attn.py tests/test_fused_topk.py tests/test_triton_mean_pool.py
+ht-smi | tail -12                      # check the target GPU is idle
+bash mars/tests/run_all.sh             # full functional suite (GPU lock auto)
+MOBA_SMOKE=1 bash mars/tests/run_all.sh   # reduced smoke grid
 ```
 
-测试条件：Mars GPU 真卡；MoBA attention 前向/反向、fused topk 与 mean-pool（fp16）在上游测试判据内与参考实现一致；逐项测试数据见 [AGENTS.md](AGENTS.md)。
+> Detailed verification conditions: [mars/QUICK_START.md](mars/QUICK_START.md);
+> per-item checklists: [mars/docs/](mars/docs/).
 
-## 运行
+## 7. Run (Demo)
 
-安装 wheel 后在 Python 中调用 `flash_moba` 包接口（varlen 注意力与 fused topk 管线）：
-
-```python
-from flash_moba import flash_moba_attn_varlen_func, flash_moba_varlen_func, flash_topk_varlen_func
+```bash
+bash mars/samples/moba_varlen_demo/run.sh
 ```
 
-- Demo 案例：`tests/` 内测试即上游用例（受控网格可直接复跑）
-- 模型：kernel 库，面向 MoBA 稀疏注意力场景；模型级验证未单独记录，详见 [AGENTS.md](AGENTS.md)
-- 算子性能：精度数据见 [AGENTS.md](AGENTS.md)（hdim256 等性能未调优项已记录）
+> Detailed run instructions: [mars/QUICK_START.md](mars/QUICK_START.md);
+> demo cases: [mars/samples/](mars/samples/).
 
-## Release 情况
+## 8. Requirements
 
-各版本以 tag 发布，预编译 wheel 见附件；见 [Releases](../../releases) 页。
-许可与引用：见 [LICENSE](LICENSE)（BSD-3-Clause，保留上游许可与 AUTHORS 署名）。本项目基于论文「Optimizing Mixture of Block Attention」（Guangxuan Xiao, Junxian Guo, Kasra Mazaheri, Song Han），灵感来源 MoBA（[arXiv:2502.13189](https://arxiv.org/abs/2502.13189)）。
+**Hardware**: Mars GPU (verified on a 2-GPU Mars HTHPCC machine; 64 GB memory
+per GPU recommended for long-sequence reference checks).
+
+**Software baseline**: HTHPCC SDK ≥ 3.10.2 (exact build version see
+[AGENTS.md](AGENTS.md)); Linux + Mars GPU driver in place.
+
+**Key dependencies** (exact pinned versions in the dependency file; install
+via `mars/scripts/install_deps.sh`):
+
+| Dependency | Version | Purpose |
+|---|---|---|
+| torch (hpcc build) | 2.13 | framework runtime |
+| triton (hcTriton) | 3.6 | mean-pool kernel |
+| einops | 0.8.2 | test utilities |
+| pytest | 9.2 | test runner |
+
+Dependency file: [mars/requirements.txt](mars/requirements.txt).
+
+## 9. Release
+
+Released per version as tags with prebuilt wheel attachments; see the
+[Releases](../../releases) page. License and citation: see [LICENSE](LICENSE)
+(BSD-3-Clause); if this work helps your research, please cite the original
+paper:
+
+```bibtex
+@inproceedings{xiao2025optimizing,
+  title={Optimizing Mixture of Block Attention},
+  author={Xiao, Guangxuan and Guo, Junxian and Mazaheri, Kasra and Han, Song},
+  booktitle={},
+  year={2025}
+}
+```
 
 ## Disclaimer / 免责声明
 

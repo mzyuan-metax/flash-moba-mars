@@ -1,0 +1,10 @@
+== FlashMoBA varlen demo ==
+batch=2 seqlen=512 nheads=4 headdim=64 dtype=torch.float16 chunk=64 topk=4 causal=True
+valid lengths: q=[400, 512], k=[512, 300]
+[data-driven topk] 9280 (row, block) pairs over 32768 possible -> density 0.283
+attention out: shape=(2, 512, 4, 64) finite=True
+grads finite: dq=True dk=True dv=True
+vs fp32 sparse reference (fixed pattern): maxdiff=0.000977 (PASS)
+vs dense attention: maxdiff=2.912109 (sparse pattern keeps ~28% of (row, block) slots)
+flash_moba_varlen_func == topk+attn composition: True
+== DEMO PASS ==

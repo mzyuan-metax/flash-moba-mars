@@ -1,0 +1,49 @@
+[23:55:40.435][HTC][E]xnack(0x8): kernel causes atu address translation error
+[23:55:40.436][HCR][E]ht_trapProcess.cpp       :140 : trapping pipeID=0,queueID=0!
+[23:55:40.436][HCR][E]ht_trapProcess.cpp       :141 : trapping virtualDevice=0x55c5554f9c50!
+[23:55:40.438][HCR][E]ht_trapProcess.cpp       :1045: Node ID is 2, Wave ID is -2
+[23:55:40.438][HCR][E]ht_trapProcess.cpp       :1073: debug info: 0x20,0x23,0x00,0x00,0x02,0x00,0x00,0x00,0xdc,0x00,0x00,0x30,0x04,0x00,0x7f,0x3e,
+[23:55:40.438][HCR][E]ht_device.cpp            :11132: trap:precise positioning.
+[23:55:40.438][HCR][E]ht_device.cpp            :11137: trapping: kernelName: _Z25flash_bwd_dot_do_o_kernelILb1E23Flash_bwd_kernel_traitsILi64ELi64ELi64ELi4ELi4ELi1ELi4ELb1ELb1ELb1EN7hctlass6half_tELi64E19Flash_kernel_traitsILi64ELi64ELi64ELi4ES2_EEEvN11hcFlashAttn16Flash_bwd_paramsE ,commandIndex: 8941 , trapType: Xnack Error/ATU Fault(0x8)
+[23:55:40.439][HCR][E]ht_trapProcess.cpp       :965 : Xnack(0x8) exception happened in the shader, the hcruntime api will be disabled
+terminate called after throwing an instance of 'c10::AcceleratorError'
+  what():  CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+Exception raised from SetDevice at /home/test/mars-build/src-2.13/pytorch-mars/c10/cuda/CUDAFunctions.cpp:333 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0xac (0x7f82df38148c in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: <unknown function> + 0xe633 (0x7f82df76d633 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libc10_cuda.so)
+frame #2: c10::cuda::SetDevice(signed char, bool) + 0x92 (0x7f82df7b1492 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libc10_cuda.so)
+frame #3: <unknown function> + 0x30690 (0x7f82df78f690 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libc10_cuda.so)
+frame #4: <unknown function> + 0x7f1498 (0x7f82c2793498 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #5: at::_ops::_local_scalar_dense::call(at::Tensor const&) + 0x19d (0x7f82d48a023d in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: at::native::item(at::Tensor const&) + 0x113 (0x7f82d3f14b53 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: <unknown function> + 0x2ea5bd5 (0x7f82d5168bd5 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: at::_ops::item::call(at::Tensor const&) + 0x19d (0x7f82d46b882d in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #9: long at::Tensor::item<long>() const + 0x2b (0x7f82d58126bb in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #10: at::native::repeat_interleave_cuda(at::Tensor const&, std::optional<long>) + 0x288 (0x7f82c564a0a8 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #11: <unknown function> + 0x4745843 (0x7f82c66e7843 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #12: <unknown function> + 0x4807d3b (0x7f82c67a9d3b in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #13: <unknown function> + 0x59cf43d (0x7f82d7c9243d in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #14: <unknown function> + 0x25141e4 (0x7f82d47d71e4 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: at::_ops::repeat_interleave_Tensor::call(at::Tensor const&, std::optional<c10::SymInt>) + 0x674 (0x7f82d4954524 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: at::native::repeat_interleave_symint(at::Tensor const&, at::Tensor const&, std::optional<long>, std::optional<c10::SymInt>) + 0x50d (0x7f82d3f01fcd in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: <unknown function> + 0x2ecb41f (0x7f82d518e41f in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: at::_ops::repeat_interleave_self_Tensor::call(at::Tensor const&, at::Tensor const&, std::optional<long>, std::optional<c10::SymInt>) + 0x2ab (0x7f82d495492b in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: <unknown function> + 0x615783 (0x7f82dd614783 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #20: <unknown function> + 0x21bc08 (0x55c549331c08 in /home/test/venv-fa3-hcflash/bin/python)
+frame #21: _PyObject_MakeTpCall + 0x2cc (0x55c54931517c in /home/test/venv-fa3-hcflash/bin/python)
+frame #22: <unknown function> + 0x112b23 (0x55c549228b23 in /home/test/venv-fa3-hcflash/bin/python)
+frame #23: <unknown function> + 0x244d26 (0x55c54935ad26 in /home/test/venv-fa3-hcflash/bin/python)
+frame #24: <unknown function> + 0x97911d (0x7f82dd97811d in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #25: <unknown function> + 0x59ee207 (0x7f82d7cb1207 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #26: torch::autograd::Engine::evaluate_function(std::shared_ptr<torch::autograd::GraphTask>&, torch::autograd::Node*, torch::autograd::InputBuffer&, std::shared_ptr<torch::autograd::ReadyQueue> const&) + 0x13b8 (0x7f82d7caaa68 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #27: torch::autograd::Engine::thread_main(std::shared_ptr<torch::autograd::GraphTask> const&) + 0x61f (0x7f82d7cab73f in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #28: torch::autograd::Engine::thread_init(int, std::shared_ptr<torch::autograd::ReadyQueue> const&, bool) + 0x2b7 (0x7f82d7ca31c7 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so)
+frame #29: <unknown function> + 0x96c885 (0x7f82dd96b885 in /home/test/fa-venv/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #30: <unknown function> + 0xd3b65 (0x7f82decf1b65 in /opt/conda/bin/../lib/libstdc++.so.6)
+frame #31: <unknown function> + 0x949b3 (0x7f82e15369b3 in /lib/x86_64-linux-gnu/libc.so.6)
+frame #32: <unknown function> + 0x126720 (0x7f82e15c8720 in /lib/x86_64-linux-gnu/libc.so.6)
+

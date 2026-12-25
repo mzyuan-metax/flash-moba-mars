@@ -1,0 +1,33 @@
+device: Mars X201
+torch: 2.13.1+torch2.13.1-hpcc3.10.2.6
+flash_attn_3 (HCFLASH binding): 3.0.0
+FORWARD ONLY (bwd: SDK kernel traps, see --fwd-only)
+
+ seqlen    d  dtype causal    fwd_ms    bwd_ms   fwd_TF   bwd_TF
+----------------------------------------------------------------
+   1024   64 float16   True     0.404         -    10.62        -
+   1024   64 float16  False      0.44         -    19.53        -
+   1024   64 bfloat16   True     0.402         -    10.68        -
+   1024   64 bfloat16  False     0.447         -    19.21        -
+   1024  128 float16   True     0.414         -    10.38        -
+   1024  128 float16  False     0.443         -    19.41        -
+   1024  128 bfloat16   True     0.402         -    10.67        -
+   1024  128 bfloat16  False      0.44         -    19.51        -
+   2048   64 float16   True     0.519         -    33.07        -
+   2048   64 float16  False     0.671         -    51.21        -
+   2048   64 bfloat16   True     0.523         -    32.85        -
+   2048   64 bfloat16  False     0.673         -    51.07        -
+   2048  128 float16   True     0.494         -    34.79        -
+   2048  128 float16  False     0.556         -    61.79        -
+   2048  128 bfloat16   True      0.43         -    39.97        -
+   2048  128 bfloat16  False     0.566         -    60.68        -
+   4096   64 float16   True      0.92         -    74.71        -
+   4096   64 float16  False      1.53         -    89.81        -
+   4096   64 bfloat16   True     0.951         -     72.3        -
+   4096   64 bfloat16  False     1.596         -    86.09        -
+   4096  128 float16   True     0.764         -     89.9        -
+   4096  128 float16  False     1.226         -   112.08        -
+   4096  128 bfloat16   True     0.789         -     87.1        -
+   4096  128 bfloat16  False     1.266         -   108.59        -
+
+raw results written to /home/test/flash-moba-mars-src/mars/benchmarks/results/hcflash-dense-20261225-000552.txt

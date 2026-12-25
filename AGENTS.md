@@ -1,81 +1,50 @@
-# flash-moba-mars 构建与验证（HPCC 栈）
+# AGENTS.md — flash-moba-mars
 
-Upstream [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba)
-**2.0.0** source (FlashMoBA — Mixture of Block Attention kernels, FlashAttention-2-derived
-cute/cutlass code + fused block top-k + triton mean-pool), ported to run natively on
-**Mars HTHPCC (hpcc)** GPUs. Built against HPCC SDK 3.10.2.6 + torch 2.13 + Python 3.12.
+> 面向 AI agent 与开发者：本仓库是什么、如何编译与测试、迁移概要，以及实机关键坑。
+> 本文件不含厂商源码细节与运维凭据。约束、条件、过程描述的标准载体；
+> 门面信息见根目录 README.md / README_CN.md。
 
+## 1. 仓库概述
 
-> **Mars 版本**：`flash-moba2.0.0-hpcc3.10.2.6`。
+- **项目**：[mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) 2.0.0
+  （FlashMoBA — Mixture of Block Attention：FlashAttention-2 衍生 cute/cutlass 代码 +
+  fused block top-k + triton mean-pool），**深度移植**到 Mars HTHPCC——改的是执行模型，
+  不只是标识符（同 block-sparse-attn 家族）。
+- **Mars 版本**：`flash-moba2.0.0-hpcc3.10.2.6`（wheel 本地段 `+mars3.10.2.6`，PEP 440
+  例外保留 `+`）。
+- **目标栈**：Mars HTHPCC（hpcc），htcore 架构（64-lane warp、16x16x16 MMA、
+  64KB smem/块、SDK cute 子集、hctlass）。
+- **分支布局**：`main`（上游 v2.0.0 基线 + Mars 适配优化，单分支）+ tag `v2.0.0`。
+  上游 main 领先 4 提交（sm8x smem OOM 修复类），未同步——取舍见
+  `mars/docs/UPSTREAM-TRACK.md`。
+- **构建基线**：HPCC SDK 3.10.2.6 + torch 2.13 + Python 3.12（环境快照见
+  `mars/ENV.md`）。
 
-## Why this is more than a rename
+## 2. 迁移规则与工具
 
-Mars htcore GPUs execute warps of **64 lanes** with a native **16x16x16** MMA unit,
-while the upstream kernels are written for NVIDIA SM80 (32-lane warps, 16x8x16 MMA).
-The port therefore adapts the execution model, not just identifiers:
+- 符号/构建迁移方法论：本地技能 `mars-hpcc-convert` / `mars-hpcc-offline-build`
+  （cu-bridge nvcc→cucc→htcc 编译链、离线 venv、已知坑清单）；不在此赘列规则明细。
+- 执行模型适配经验：本地技能 `mars-hpcc-flash-moba`（项目专属）+
+  `mars-hpcc-block-sparse-attn`（同族 13 项适配清单）+ 平台技能
+  `mars-hpcc-gpu-specs` / `mars-hpcc-dev-cpp`（htcore MMA/warp64）。
+- 发布规范：`mars-hpcc-github`（README 十节/commit/审计）+ `mars-hpcc-audit`。
 
-- **MMA atoms**: `SM80_16x8x16_F32F16F16F32_TN` / `..._BF16...` →
-  `HPCC_16x16x16_F32F16F16F32` / `HPCC_16x16x16_F32BF16BF16F32`
-  (SDK cute atoms, `ThrID = 64`, both in `csrc/flash_moba` and `csrc/flash_topk` traits).
-  ALayout == BLayout == CLayout, so the QK^T accumulator fragment is directly usable as
-  the P@V A-operand — the m16n8 register reshapes are gone
-  (`convert_layout_acc_Aregs` is the identity; the bwd `(4,1,2)->(4,2,1)` dQaccum reshape
-  was removed).
-- **Thread model**: `kNThreads = kNWarps * 64`; all warp-relative indexing updated
-  (`tidx / 32` → `tidx / 64`, mask row `lane % 16`, column segment `lane / 16`,
-  dropout blocks 16x32 → 16x16 tile granularity).
-- **Row statistics**: MoBA softmax row max/sum reduce across the lanes sharing a row
-  (`{r, r+16, r+32, r+48}`, `Partialreduce64`) instead of the NVIDIA quad pattern;
-  all shuffle masks widened to 64-bit. The smem row-stats layout stores a single slot
-  per row (the NVIDIA layout kept 4 per-lane partial slots, one per quad lane); because
-  a single slot cannot hold 4 distinct partials, `reduce_sum` was upgraded from
-  upstream's thread-local partial to a full cross-lane reduce (Partialreduce64), and the
-  epilogue's second `quad_allreduce_` over `row_sum` was removed (it would multiply the
-  already-reduced sum by 4). All 4 lanes sharing a row now hold the identical reduced
-  max/sum, which also halves the smem cost of the stats.
-- **Gather tensors**: the SDK's cute lacks `make_gather_tensor`/`IndexedGather`
-  (a CUTLASS 3.5+ feature). The MoBA kernels gather Q/dO/Otmp/dQaccum rows through a
-  cached index list; replaced by portable `gather_copy_to`/`gather_copy_from` helpers
-  (per-chunk gmem addressing via the partitioned identity tensor, upstream predication
-  semantics preserved). The dQaccum `atomicAdd`s are addressed through the dQ MMA's own
-  `partition_C` of the identity tensor (layout-exact for the 16x16 atoms), skipping rows
-  outside the block's index list (their accum slots are padding, never read).
-- **Smem copies**: LDSM (`ldmatrix`) atoms replaced by `DefaultCopy` — the SDK's LDSM
-  emulation only serves lanes < 32 of a 64-lane warp; the transposed V/K/PdS operands
-  use atom-based transposed smem views; the `warpcontiguousN` copy helpers (which
-  hardcode the m16n8 ValLayout=2 assumption) replaced by plain `make_tiled_copy_B/C`.
-- **cp.async**: `Has_cp_async = false` (the SDK emulates cp.async synchronously); the
-  `cp_async_fence/wait` calls degrade to no-ops.
-- **Shared-memory re-tiling**: X201 allows only 64KB smem per block (measured
-  `shared_memory_per_block = shared_memory_per_block_optin = 65536`). All fwd/bwd/topk
-  tiles re-chosen per head dim to fit (fwd: hdim32 `(128,64,4)`, hdim64 `(64,{64,128},4)`,
-  hdim96 `(64,64,4)`, hdim128 `(64,32,4)`, hdim192 `(32,32,2)`, hdim256 `(16,32,1)`;
-  bwd: hdim32 `(128,64,4)`, hdim64 `(64,64,4)`, hdim96 `(64,32,2)`, hdim128 `(64,32,4)`,
-  hdim192 `(32,32,2)`, hdim256 `(16,32,1)` — all with V-in-regs and no double buffer;
-  hdim32 bwd keeps `kBlockM=128` because `kBlockM=64` degenerates the gmem-copy atom to
-  a single M-pass (ATOM_M=1) and yields wrong backward gradients on htcore).
-- **dQaccum/Oaccum gmem-copy grids**: the NVIDIA fixed 8/16-thread enumerations are
-  parameterized by `kNThreads` (column count `kBlockKSmem/4`, so one copy pass covers
-  exactly one swizzle atom width) — the gcd-based variant broke swizzle compatibility
-  of `partition_S` on the swizzled smem Otmp tile and was reverted.
-- **Dropout**: element-wise philox application keyed by each element's 16x16 tile and
-  column-within-tile position — layout-independent, so forward and backward reproduce
-  identical patterns (the philox `offset` carries no per-thread term).
-- **PTX portability** (htcore-unsupported instructions → portable C++):
-  `mul.wide.u32` with the `'=l'` asm constraint (philox `mulhilo32`) replaced by a
-  64-bit C++ multiply; `cvt.rn.relu.*.f32` replaced by per-element ReLU + convert.
-- **`__grid_constant__`**: unsupported by htcc → kernel params passed by value
-  (`KERNEL_PARAM_MODIFIER` emptied).
-- **cutlass → hctlass** (SDK CUTLASS port, `/opt/hpcc/include`); the bundled
-  `csrc/cutlass` submodule is unused.
-- **SDK cute API differences**: `TiledMMA::tile_size_mnk<>()` does not exist →
-  `TiledShape_MNK` member used instead.
-- `setup.py`: `FLASH_MOBA_FORCE_BUILD=TRUE` skips the GitHub prebuilt-wheel download;
-  the CUDA >= 11.7 gate, `-gencode` arch flags and the htcc-rejected nvcc options
-  (`--expt-relaxed-constexpr`, `--expt-extended-lambda`, `--use_fast_math`, `--threads`)
-  are dropped under `HPCC_PATH`; the cutlass submodule requirement is skipped.
+## 3. 目录结构
 
-## Build
+- 上游源码树保持原始结构（`csrc/`、`flash_moba/`、`tests/`、`benchmarks/` 等）；
+- `mars/` —— 移植新增全部文件（`mars/README.md` 有总说明）：
+  - `mars/tests/` —— 功能测试套件（`run_all.sh` 一键运行，可复现）；
+  - `mars/reports/` —— 四态覆盖率清单（ops/api）；
+  - `mars/docs/` —— PORT-DIFF（执行模型适配 14 项）/ PORT-HISTORY / KNOWN-ISSUES /
+    UPSTREAM-TRACK；
+  - `mars/PERF.md` + `mars/benchmarks/` —— 性能台账与原始数据；
+  - `mars/samples/` —— demo 案例；`mars/QUICK_START.md` / `ENV.md` / `PROMPT.md` /
+    `requirements.txt` / `scripts/`。
+- `csrc/cutlass` 子模块声明保留但**不使用**（用 SDK hctlass）。
+
+## 4. 构建指南
+
+完整命令与环境变量见 `mars/QUICK_START.md` 与 `mars/ENV.md`。要点：
 
 ```bash
 export CUDA_HOME=$HOME/fa-cudir        # bin/nvcc,gnu wrappers -> cucc -> htcc
@@ -85,87 +54,123 @@ export LD_LIBRARY_PATH=$HPCC_PATH/ompi/lib:$HPCC_PATH/lib:$HPCC_PATH/lib64
 export HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=1200
 export MAX_JOBS=16
 export PYTORCH_NVCC=$HOME/fa-cudir/bin/nvcc
-export FLASH_MOBA_FORCE_BUILD=TRUE
-export FLASH_MOBA_LOCAL_VERSION=mars3.10.2.6   # optional: +local version suffix
-
+export FLASH_MOBA_FORCE_BUILD=TRUE     # 离线必需：跳过 GitHub 预编 wheel 下载
+export FLASH_MOBA_LOCAL_VERSION=mars3.10.2.6   # 可选：wheel +local 版本段
 python setup.py bdist_wheel -d dist
 # → dist/flash_moba-2.0.0+mars3.10.2.6-cp312-cp312-linux_x86_64.whl
 ```
 
-Runtime (tests) need triton (for `flash_moba/triton_mean_pool.py`) and einops on top of
-the hpcc torch wheel; install them into an isolated venv (do NOT mutate the shared
-build venv): `python -m venv --system-site-packages ~/venv-moba` + offline
-`pip install --no-index` of the triton/einops wheels, then run with
-`PYTHONPATH=<hpcc-torch-venv>/lib/python3.12/site-packages` and `HPCC_PATH=/opt/hpcc`
-exported (torch keys its hpcc integrations off `HPCC_PATH`).
+- **编译限核**（共享真机纪律）：`taskset -c 0-7 nice -n 10 python setup.py ...`；
+  htcore 内核编译较重，长任务 nohup+detached+轮询。
+- **HPCC_PATH 时序**：torch 的 hpcc 集成以 HPCC_PATH 为键，必须**先于 import torch**
+  export（测试侧 `mars/tests/env_common.py` 自动保证）。
+- 测试 venv：`~/venv-moba`（`--system-site-packages` 自 fa-venv 解释器创建）+
+  triton/einops 离线轮子；运行时 `PYTHONPATH=~/fa-venv/lib/python3.12/site-packages`
+  （`run_all.sh` 自动发现）。**不改共享构建 venv**。
+- `setup.py` 在 HPCC_PATH 下自动去除 htcc 拒绝的 nvcc 选项
+  （`--expt-relaxed-constexpr`/`--expt-extended-lambda`/`--use_fast_math`/`--threads`）、
+  CUDA>=11.7 门槛、`-gencode` arch 标志与 cutlass 子模块要求。
 
-## Real-card verification (Mars X201)
+## 5. 已知问题与规避
 
-Verified on 2x Mars X201 (HPCC SDK 3.10.2.6, torch 2.13, Python 3.12,
-`CUDA_VISIBLE_DEVICES` pinned per run), wheel
-`flash_moba-2.0.0+mars3.10.2.6-cp312-cp312-linux_x86_64.whl`.
+集中台账：`mars/docs/KNOWN-ISSUES.md`（现象→根因→规避→影响版本→状态）。摘要：
 
-### MoBA attention fwd+bwd — repo's own test functions
+| 编号 | 问题 | 规避 |
+|---|---|---|
+| KI-MOBA-01 | triton mean-pool bf16 hcTriton codegen 失败（MLIR→LLIR，工具链侧；kernel 源码与上游一致） | 用 fp16（MoBA topk 管线默认精度） |
+| KI-MOBA-02 | hdim192/256 tile 为 1–2 warp（64KB smem 约束），性能未调优 | 性能敏感场景用 hdim ≤ 128 |
+| KI-MOBA-03 | hdim32 bwd 必须 kBlockM=128（kBlockM=64 使 gmem-copy atom 退化、梯度错误） | 已在 launch 模板固定 |
+| KI-MOBA-04 | deterministic bwd 多 split 依赖 batch×heads 规模（nsplits=ceil(SM/(b·h))） | 测试覆盖 nsplits=5/26 两档 |
+| KI-MOBA-05 | cuBLAS context UserWarning（hpcc torch 懒初始化） | 无需处理（非错误） |
+| KI-MOBA-06 | softcap 前向语义破坏（scale 替换但 tanh 缺失）/ alibi 前向无效果（launch 模板硬编码，上游 v2.0.0 同款） | 不使用二者；行为已文档化测试 |
+| KI-MOBA-07 | **hdim 224/256 反向 dQ 数值错误**（前向/dK/dV 正确；初判不支持待深挖） | hdim ≤ 192 全功能；>192 避免依赖 dQ |
+| KI-MOBA-08 | chunk_size/lg_block_n 进注意力内核须 64 倍数（topk 阶段任意） | 注意力用 64 倍数 chunk |
 
-Ran `tests/test_moba_attn.py::test_flash_moba_attn_varlen_output` (the upstream test
-code with its upstream assertion gates: fwd error ≤ 2x the fp16-pytorch-reference
-error, dq/dk/dv ≤ 3x) on a controlled grid:
+其他实机坑：
 
-| axis | values |
-|---|---|
-| dtype | float16, bfloat16 |
-| mha_type | mha, gqa |
-| causal | False, True |
-| head dim | 32, 64, 96, 128, 160 |
-| (seqlen_q, seqlen_k) | (256,512), (1024,1024), (1023,1024), (128,217), (113,203), (1,147) |
+- **参考注意力必须 permute/unpad 对齐**：变长对拍经 `generate_qkv`（unpad/pad）；
+  causal 对齐是**逐 batch 实际长度**的右下对齐（`construct_local_mask` 用 sk_b−sq_b），
+  自建参考掩码时勿用 padded max 长度（SDPA 对拍曾因此错 3.83，2026-12-25 实证）。
+- **113×203 配置的退化误差预算**：某一随机 padding-mask seed 下 fp16 pytorch 参考与
+  fp32 稀疏参考逐位相同 → 2x 门控分母为 0；该配置 kernel 误差 0.00146（fp16 噪声级），
+  上游测试在自身数据下通过。属参考侧退化，非 kernel 问题。
+- **S_dmask 为 test-only 语义**（上游文档："not guaranteed to be correct"）：MoBA gather
+  行方案下部分位置为垃圾/NaN（p 写回结构与上游 v2.0.0 逐行一致）；dropout 验证不依赖
+  S_dmask 读回（用无偏性 + 位一致重复）。
+- **CSR col_offsets 为 (batch, head, column) 字典序全局偏移**（非每 (b,h) 归零）；
+  列内行升序。手工构造 CSR 时按此布局（probe2 实证，2026-12-25）。
 
-**54/54 passed.** Measured margins are comfortable — e.g. 512x512 topk=4 sparse:
-fwd fp16 maxdiff 0.00098-0.00195 vs pytorch-ref 0.44-0.79 (the kernel lands ~250-800x
-closer to the fp32 sparse reference than the fp16 pytorch reference itself); bf16
-0.0049-0.0156. Backward dQ/dK/dV same order (e.g. dV bf16 0.031 vs 0.535).
-2048x1024 causal fwd 0.00195 (pt-ref 0.79); deterministic backward passed; varlen
-padding + uneven lengths passed.
+## 6. 验证状态
 
-A separate hand-built CSR block-causal probe (128x128, two column blocks) matches
-`attention_moba_sparse_ref` to fp16 rounding (0 rows over a 0.05 threshold).
+### 真机实测（Mars GPU，2026-12-25 功能测试闭环）
 
-Note: under one specific random padding-mask seed, the 113x203 config can produce a
-degenerate error budget (the fp16 pytorch reference and the fp32 sparse reference come
-out bit-identical, making the 2x gate zero); the kernel error there is 0.00146 (fp16
-noise level) and the repo test itself passes for that config under its own data.
+一键复现：`bash mars/tests/run_all.sh`（GPU1 + flock 共享锁；HPCC_PATH/PYTHONPATH
+自动 export）。**全量结果：293 passed / 1 skipped / 2 xfailed，5 个测试文件全绿**
+（skip = bf16 mean-pool 已知缺口 KI-MOBA-01；xfail = hdim224/256 bwd dQ 缺口
+KI-MOBA-07，初判不支持）。
 
-### fused topk
+| 测试文件 | 结果 | 覆盖 |
+|---|---|---|
+| test_00_env.py | 4/4 | 环境门禁（版本/设备/扩展/微 kernel） |
+| test_10_attn_ops.py | 75/75 | MoBA attn fwd/bwd 64 例受控网格（dtype×mha×causal×hdim{64,128}×seqlen 4 档）全过上游门控（fwd ≤ 2×pt-ref、dq/dk/dv ≤ 3×）；LSE 行统计对拍 <0.1；SDPA 独立对拍（逐 batch causal 对齐）；dropout 无偏性/位一致/数值门控；deterministic 多 split 10 次位一致；varlen uneven/MQA/causal 边界；手工 CSR gather 模式 fwd+bwd |
+| test_20_topk_ops.py | 163 passed + 1 skip | fused topk 128 例网格精确值/索引（含 topk=33 非 2 幂）；head_size {8,32,256} 补充；块选择性质（内核同款 km 的门控 top-k 性质）；varlen sort vs CPU（含 INT32 极值）；CSR epilogue vs CPU 线程池参考；mean-pool fp16 48 例 + 零 seqlen 边界（bf16 条件注释跳过） |
+| test_30_api.py | 20/20 | 公开入口/助手/autograd.Function/bert_padding；torch.library 自定义 op ×4 注册 + fake(meta) 分派；原始 op 直调与公开路径/autograd 位一致（fwd/bwd）；组合等价性位一致；chunk%64/softcap+dropout/fp32/dropout_p=1 错误契约 |
+| test_40_exec_model.py | 31 passed + 2 xfail | warpSize=64 / 64KB smem 探针；hdim 覆盖网格 {32,59,64,80,96,111,128,160,192,224,256} 前向全过 + bwd {64,128,192} 全过（224/256 bwd dQ xfail）；前向位确定性；dense 行统计 |
 
-Ran `tests/test_fused_topk.py::test_moba_fused_topk` (upstream test code, exact
-topk value/index comparison against the torch reference) on a controlled grid:
-(batch_size, num_heads, seqlen) ∈ {(1,4,128), (2,8,256)} x fp16/bf16 x head_size
-{64, 128} x causal {True, False} x chunk_size {16, 32} x topk {4, 16, 32, 33}
-(incl. the non-power-of-2 topk=33 case). **128/128 passed.**
+数值余量（受控网格实测）：512² topk=4 稀疏 fwd fp16 maxdiff 0.00098–0.00195 vs
+pytorch-ref 0.44–0.79（kernel 比 fp16 pytorch 参考更近 fp32 稀疏参考 ~250–800×）；
+bf16 0.0049–0.0156；反向同量级（dV bf16 0.031 vs 0.535）；2048×1024 causal fwd
+0.00195（pt-ref 0.79）。
 
-### triton mean-pool
+**覆盖率结论**（四态清单见 `mars/reports/`）：
+- 算子：**10/13 = 76.9%**（不支持 3：mean-pool bf16 / softcap / alibi；初判不支持 1
+  待深挖：hdim224/256 bwd dQ，不计分母）→ [ops-coverage.md](mars/reports/ops-coverage.md)
+- 函数 API：**18/23 = 78.3%**（不支持 5：bf16 pool / softcap / alibi / local-window /
+  paged-KV；初判不支持 1 同上）→ [api-coverage.md](mars/reports/api-coverage.md)
 
-`tests/test_triton_mean_pool.py::test_mean_pool` (+ the all-zero-seqlen edge case)
-against the torch reference, using the official `triton-3.6.0+mars` wheel:
-**fp16 all passed** (incl. zero-length sequences). **bf16 fails inside the triton
-compiler** ("Internal Triton translate mlir to llir error") — the triton kernel source
-is byte-identical to upstream, so this is an hcTriton bf16 codegen limitation of the
-toolchain, not a porting issue; the fp16 mean-pool path (the MoBA topk pipeline
-default) is unaffected.
+### 历史验证（2026-12-18/19 基线移植，保留追溯）
 
-## Known limitations
+- MoBA attn fwd+bwd（上游测试函数 + 上游门控）受控网格 **54/54 通过**；
+- fused topk **128/128 通过**；triton mean-pool fp16 全过 / bf16 hcTriton 缺口；
+- 手工 CSR block-causal 探针（128×128 双列块）匹配 `attention_moba_sparse_ref` 至
+  fp16 舍入（0.05 阈上 0 行）。
 
-- **triton mean-pool bf16**: fails in hcTriton codegen (MLIR→LLIR), toolchain-side;
-  fp16 works (see verification). The MoBA topk pipeline's mean-pool step therefore
-  requires fp16 on this toolchain.
-- `softcap`, `alibi`, `local` attention and paged-KV paths exist upstream but are not
-  the primary MoBA path; they compile with the same trait adaptations but were not part
-  of the hardware test grid (upstream tests disable them for this build: softcap/alibi
-  are gated off in `flash_moba_api.cpp` for this release line).
-- hdim256 fwd/bwd tiles use 1–2 warps on X201 (64KB smem); performance is not tuned.
-- The deterministic bwd path shares the dQaccum atomic-add code (verified via the
-  `deterministic=True` smoke case); the multi-split `dq_accum_split_stride` grid path
-  was not separately exercised.
+### 测试覆盖明细
+
+- 清单（四态）：`mars/reports/ops-coverage.md`、`mars/reports/api-coverage.md`；
+- 测试代码（可复现）：`mars/tests/`（`run_all.sh` 一键；`tests/README.md` 用法）；
+- 明细文档：`mars/docs/`（PORT-DIFF 适配 14 项、KNOWN-ISSUES、PORT-HISTORY、
+  UPSTREAM-TRACK）；
+- Runner 可复现门禁（§5A）：本表结论可由入库 runner 复现（2026-12-25 实跑确认，
+  见「审计记录」与 PORT-HISTORY）。
+
+### 审计记录
+
+| 日期 | 场景 | 结论 | 误报定性 | 处理 |
+|---|---|---|---|---|
+| 2026-12-25 | 推送前全树审计（`mars-hpcc-github/scripts/audit.sh`，本轮功能测试闭环产物） | **AUDIT PASS**（六项：禁串/CI/运维信息/README GPU 型号/X 系型号全树/README SDK 版本号——零真命中） | 禁串扫描仅自然词误报（脚本已过滤）；`mzyuan-metax` 为白名单 org 名（clone URL 必含，判例库在案） | 源码注释中 16 处 "X201" 泛称化（`htcore X201:`→`htcore:`、`X201 allows`→`Mars GPUs allow`，纯注释改动、不影响二进制）后复审计通过；记录入本小节 + PORT-HISTORY |
+
+> 审计记录只入本小节或 ledger（`mars-hpcc-audit` §4）；README 不承载审计内容。
+
+## 7. 已知限制/边界
+
+- **hdim 224/256 反向 dQ 数值错误**（KI-MOBA-07，初判不支持待深挖）——调用方须知：
+  head dim > 192 时勿依赖 dQ；前向/dK/dV 可用。
+- **softcap/alibi 不可用**（KI-MOBA-06，上游 v2.0.0 同款行为）——softcap 会破坏结果
+  而非报错；alibi 静默无效果。
+- **mean-pool bf16 不可用**（KI-MOBA-01，工具链缺口）——topk 管线用 fp16。
+- **chunk_size 须 64 倍数**进注意力内核（KI-MOBA-08）。
+- hdim192/256 性能未调优（1–2 warp tile，KI-MOBA-02）；性能基线与优化空间评估见
+  `mars/PERF.md`。
+- local/window、paged-KV 公共 API 不暴露（上游 2.0.0 对齐）。
+
+## 8. 相关技能
+
+本地技能（不随仓推送）：`mars-hpcc-flash-moba`（项目专属）、`mars-hpcc-github`
+（发布/目录/测试规范）、`mars-hpcc-offline-build`（离线底座）、`mars-hpcc-audit`
+（审计门禁）、`mars-hpcc-block-sparse-attn`（同族执行模型经验）、
+`mars-hpcc-gpu-specs` / `mars-hpcc-dev-cpp`（htcore 平台）。
 
 ## License
 
-Preserves the upstream license — see [`LICENSE`](LICENSE).
+Preserves the upstream license — see [`LICENSE`](LICENSE)（BSD-3-Clause）.

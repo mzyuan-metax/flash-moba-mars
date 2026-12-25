@@ -1,0 +1,19 @@
+# flash-moba-mars 运行依赖（单一事实源，精确版本）
+#
+# SDK 版本保留（mars/ 例外：依赖模块版本号保留 SDK 版本）。
+# 上游依赖清单（setup.py / flash_moba/pyproject.toml / tests/pyproject.toml）
+# 保留原位，本文件只列本项目移植验证口径的锁定项。
+#
+# 安装（离线感知）：bash mars/scripts/install_deps.sh
+# wheelhouse 路径：WHEELHOUSE=<离线轮子目录> bash mars/scripts/install_deps.sh
+#
+# --- 运行时（测试 venv：~/venv-moba） ---
+# hpcc torch（2.13.1+torch2.13.1-hpcc3.10.2.6）由构建 venv ~/fa-venv 的
+# site-packages 经 PYTHONPATH 提供（见 ENV.md），不重复安装。
+triton==3.6.0+mars3.10.2.6
+einops==0.8.2
+pytest==9.2.0
+
+# --- 构建时（构建 venv：~/fa-venv，随 hpcc torch wheel 承载） ---
+# torch==2.13.1+torch2.13.1-hpcc3.10.2.6
+# ninja / packaging / numpy：setup.py 构建依赖，hpcc torch 环境已备
