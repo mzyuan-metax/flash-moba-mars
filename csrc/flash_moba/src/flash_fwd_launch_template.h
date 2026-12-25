@@ -135,7 +135,7 @@ void run_moba_fwd_hdim128(Flash_moba_fwd_params &params, cudaStream_t stream) {
         if constexpr(!Is_dropout) {
             // For sm86 or sm89, 64 x 64 is the fastest for causal (because it's square),
             // and 128 x 32 (48 KB smem) is the fastest for non-causal since we get 2 CTAs per SM.
-            // htcore X201: 64KB smem/block -> (64, 32) tiles (32KB Otmp + 16KB KV + 12KB idx/stats)
+            // htcore: 64KB smem/block -> (64, 32) tiles (32KB Otmp + 16KB KV + 12KB idx/stats)
             run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 64, 32, 4, 1024, false, false, T>, Is_dropout, Is_causal>(params, stream);
             // run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 128, 64, 4, true, false, T>, Is_dropout, Is_causal>(params, stream);
             // run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 128, 64, 4, true, true, T>, Is_dropout, Is_causal>(params, stream);
@@ -146,7 +146,7 @@ void run_moba_fwd_hdim128(Flash_moba_fwd_params &params, cudaStream_t stream) {
             // 1st ones are good for H100, A100
             // 2nd one is good for A6000 bc we get slightly better occupancy
         } else {
-            // htcore X201: 64KB smem/block
+            // htcore: 64KB smem/block
             run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 64, 32, 4, 1024, false, false, T>, Is_dropout, Is_causal>(params, stream);
         }
     });
@@ -156,7 +156,7 @@ template<typename T, bool Is_causal>
 void run_moba_fwd_hdim192(Flash_moba_fwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 192;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (32, 32) tiles with 2 warps
+        // htcore: 64KB smem/block -> (32, 32) tiles with 2 warps
         run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 32, 32, 2, 1024, false, false, T>, Is_dropout, Is_causal>(params, stream);
         // run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 64, 32, 4, false, false, T>, Is_dropout, Is_causal>(params, stream);
         // run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 128, 32, 8, false, false, T>, Is_dropout, Is_causal>(params, stream);
@@ -170,7 +170,7 @@ template<typename T, bool Is_causal>
 void run_moba_fwd_hdim256(Flash_moba_fwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 256;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (16, 32) tiles with 1 warp
+        // htcore: 64KB smem/block -> (16, 32) tiles with 1 warp
         run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 16, 32, 1, 1024, false, false, T>, Is_dropout, Is_causal>(params, stream);
         // 64 KB
         // run_flash_moba_fwd<Flash_moba_fwd_kernel_traits<Headdim, 64, 32, 4, false, false, T>, Is_dropout, Is_causal>(params, stream);

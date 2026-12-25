@@ -115,7 +115,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim32(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 32;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block; kBlockM=128 keeps the gmem-copy atom at ATOM_M=2
+        // htcore: 64KB smem/block; kBlockM=128 keeps the gmem-copy atom at ATOM_M=2
         // (kBlockM=64 degenerates to a single M-pass and yields wrong bwd gradients).
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 128, 64, 4, 4, 4, 4, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
@@ -125,7 +125,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim64(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 64;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (64, 64) tiles, V in regs, no double buffer.
+        // htcore: 64KB smem/block -> (64, 64) tiles, V in regs, no double buffer.
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 64, 64, 4, 4, 4, 4, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
 }
@@ -134,7 +134,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim96(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 96;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (64, 32) tiles with 2 warps (ATOM_M=2).
+        // htcore: 64KB smem/block -> (64, 32) tiles with 2 warps (ATOM_M=2).
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 64, 32, 2, 1, 1, 1, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
 }
@@ -143,7 +143,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim128(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 128;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (64, 32) tiles with 4 warps (ATOM_M=2).
+        // htcore: 64KB smem/block -> (64, 32) tiles with 4 warps (ATOM_M=2).
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 64, 32, 4, 4, 2, 2, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
 }
@@ -152,7 +152,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim192(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 192;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (32, 32) tiles with 2 warps (ATOM_M=2).
+        // htcore: 64KB smem/block -> (32, 32) tiles with 2 warps (ATOM_M=2).
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 32, 32, 2, 1, 1, 1, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
 }
@@ -161,7 +161,7 @@ template<typename T, bool Is_causal>
 void run_moba_bwd_hdim256(Flash_moba_bwd_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 256;
     DROPOUT_SWITCH(params.p_dropout < 1.f, Is_dropout, [&] {
-        // htcore X201: 64KB smem/block -> (16, 32) tiles with 1 warp (ATOM_M=2).
+        // htcore: 64KB smem/block -> (16, 32) tiles with 1 warp (ATOM_M=2).
         run_flash_moba_bwd<Flash_moba_bwd_kernel_traits<Headdim, 16, 32, 1, 1, 1, 1, true, true, T>, Is_dropout, Is_causal>(params, stream);
     });
 }

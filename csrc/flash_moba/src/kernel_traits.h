@@ -13,7 +13,7 @@
  *  - LDSM (ldmatrix): the SDK emulation only serves lanes < 32 of a 64-lane warp ->
  *    DefaultCopy everywhere; the transposed V/K operands are handled by transposed
  *    smem views (atom-based, see below).
- *  - Shared memory: X201 allows only 64KB smem per block; the launch templates pick
+ *  - Shared memory: Mars GPUs allow only 64KB smem per block; the launch templates pick
  *    tiles that fit (see flash_fwd_launch_template.h / flash_bwd_launch_template.h).
  ******************************************************************************/
 

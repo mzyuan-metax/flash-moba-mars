@@ -131,7 +131,7 @@ template<typename T, bool Is_causal>
 void run_fused_topk32_hdim64(Fused_topk_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 64;
     constexpr static int kTopk = 32;
-    // htcore X201: 64KB smem -> kBlockM=64
+    // htcore: 64KB smem -> kBlockM=64
     run_fused_topk<Fused_topk_kernel_traits<Headdim, 64, 64, 4, kTopk, true, T>, Is_causal>(params, stream);
     run_topk_epilogue<Topk_epilogue_kernel_traits<128, 4, kTopk, T>>(params, stream);
 }
@@ -140,7 +140,7 @@ template<typename T, bool Is_causal>
 void run_fused_topk64_hdim64(Fused_topk_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 64;
     constexpr static int kTopk = 64;
-    // htcore X201: 64KB smem -> kBlockM=64
+    // htcore: 64KB smem -> kBlockM=64
     run_fused_topk<Fused_topk_kernel_traits<Headdim, 64, 64, 4, kTopk, true, T>, Is_causal>(params, stream);
     run_topk_epilogue<Topk_epilogue_kernel_traits<128, 4, kTopk, T>>(params, stream);
 }
@@ -158,7 +158,7 @@ template<typename T, bool Is_causal>
 void run_fused_topk32_hdim128(Fused_topk_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 128;
     constexpr static int kTopk = 32;
-    // htcore X201: 64KB smem -> kBlockM=64
+    // htcore: 64KB smem -> kBlockM=64
     run_fused_topk<Fused_topk_kernel_traits<Headdim, 64, 32, 4, kTopk, true, T>, Is_causal>(params, stream);
     run_topk_epilogue<Topk_epilogue_kernel_traits<128, 4, kTopk, T>>(params, stream);
 }
@@ -167,7 +167,7 @@ template<typename T, bool Is_causal>
 void run_fused_topk64_hdim128(Fused_topk_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 128;
     constexpr static int kTopk = 64;
-    // htcore X201: 64KB smem -> kBlockM=64
+    // htcore: 64KB smem -> kBlockM=64
     run_fused_topk<Fused_topk_kernel_traits<Headdim, 64, 32, 4, kTopk, true, T>, Is_causal>(params, stream);
     run_topk_epilogue<Topk_epilogue_kernel_traits<128, 4, kTopk, T>>(params, stream);
 }
@@ -192,7 +192,7 @@ template<typename T, bool Is_causal>
 void run_fused_topk64_hdim256(Fused_topk_params &params, cudaStream_t stream) {
     constexpr static int Headdim = 256;
     constexpr static int kTopk = 64;
-    // htcore X201: 64KB smem -> (32,32) tiles with 2 warps
+    // htcore: 64KB smem -> (32,32) tiles with 2 warps
     run_fused_topk<Fused_topk_kernel_traits<Headdim, 32, 32, 2, kTopk, true, T>, Is_causal>(params, stream);
     run_topk_epilogue<Topk_epilogue_kernel_traits<128, 4, kTopk, T>>(params, stream);
 }
