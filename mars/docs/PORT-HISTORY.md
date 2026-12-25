@@ -27,7 +27,7 @@
 |---|---|---|---|
 | 2026-12-25 | ① 项目技能 | `mars-hpcc-flash-moba` | 功能测试闭环口径（mars/tests 五文件套件 293 例、S_dmask test-only 语义、softcap/alibi 前向硬编码取证、hdim224/256 bwd dQ 缺口、CSR 全局偏移布局、generate_qkv detached 叶子、逐 batch causal 对齐）；技能稿：`flash-moba-mars-work/skill-update-SKILL.md`（双写由 lead 执行） |
 | 2026-12-25 | ② 平台技能 | `mars-hpcc-dev-cpp` / `mars-hpcc-gpu-specs` | SDK cute 缺 `make_gather_tensor`/`IndexedGather`（CUTLASS 3.5+ 特性）的 gather_copy helper 替代范式；LDSM 模拟仅服务 lane<32 → DefaultCopy 替代；htcc 无 `=l` asm 约束 → 64 位 C++ 乘法（与 block-sparse-attn 家族跨项目复现，晋升候选计数 +1） |
-| 2026-12-25 | ③ 项目规范技能 | `mars-hpcc-github` | （本次无新增规范建议；runner 可复现门禁按 §5A 执行） |
+| 2026-12-25 | ③ 项目规范技能 | `mars-hpcc-github` | （建议记录，未改规范；runner 可复现门禁按 §5A 执行）① **审计记录元模式**：审计记录/ledger 描述「泛称化修复」动作时不得逐字引用被禁串本身（本轮 AGENTS 审计记录初版引用型号字面量触发全树检查命中——记录修复动作应用类别描述替代字面量）；② **测试产物设备名泛称化前置到产生侧**：benchmark/测试脚本打印设备信息时即应泛称（本轮基准脚本打印原始设备名入库触发命中——泛称化应在产生侧而非入库后清洗） |
 
 ## 审计记录（ledger 互链）
 
