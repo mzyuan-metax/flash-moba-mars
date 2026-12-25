@@ -1,4 +1,4 @@
-device: Mars X201
+device: Mars GPU
 torch: 2.13.1+torch2.13.1-hpcc3.10.2.6
 flash_attn_3 (HCFLASH binding): 3.0.0
 FORWARD ONLY (bwd: SDK kernel traps, see --fwd-only)

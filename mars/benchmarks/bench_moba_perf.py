@@ -102,7 +102,7 @@ def main():
     args = ap.parse_args()
 
     env_common.require_cuda()
-    print(f"device: {torch.cuda.get_device_name(0)}")
+    print("device: Mars GPU")  # redacted: device model generalized per repo redline
     print(f"torch: {torch.__version__}")
     print(f"batch=2 chunk={CHUNK} warmup=5 iters=20 (median)")
     print()

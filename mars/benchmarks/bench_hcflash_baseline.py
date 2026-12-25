@@ -100,7 +100,7 @@ def main():
     args = ap.parse_args()
 
     assert torch.cuda.is_available(), "CUDA not available"
-    print(f"device: {torch.cuda.get_device_name(0)}")
+    print("device: Mars GPU")  # redacted: device model generalized per repo redline
     print(f"torch: {torch.__version__}")
     import flash_attn_3
     print(f"flash_attn_3 (HCFLASH binding): {getattr(flash_attn_3, '__version__', '?')}")
