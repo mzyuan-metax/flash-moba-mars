@@ -4,13 +4,16 @@
 
 ## 1. 概述
 
-FlashMoBA（Mixture of Block Attention，块混合注意力）是一种内存高效的稀疏注意力
-机制，用于加速长序列模型的训练与推理：每个 query 块通过融合的 mean-pool 块门控 +
-块 top-k 选择最相关的 top-k 个 key 块，仅在被选块上运行 FlashAttention-2 风格内核。
-本仓库将官方 [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba)
-2.0.0 实现深度移植到 **Mars HTHPCC** 栈：SM80（32-lane warp、16x8x16 MMA）执行模型
-重写为 htcore 模型（64-lane warp、16x16x16 MMA），含行统计跨 lane 归约、gather
-tensor 替代方案与逐 head dim 共享内存重切分。
+1. **FlashMoBA 是什么**：Mixture of Block Attention（块混合注意力）——内存高效的
+   稀疏注意力机制，用于加速长序列模型的训练与推理；每个 query 块通过融合的
+   mean-pool 块门控 + 块 top-k 选择最相关的 top-k 个 key 块，仅在被选块上运行
+   FlashAttention-2 风格内核。
+2. **本仓库是什么**：将官方
+   [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) 2.0.0
+   实现深度移植到 **Mars HTHPCC** 栈——上游 32-lane warp / 16x8x16 MMA 执行模型
+   重写为 htcore 模型（64-lane warp、16x16x16 MMA）。
+3. **关键适配**：行统计跨 lane 归约、gather tensor 替代方案（SDK cute 缺
+   `make_gather_tensor`）、64 KB 共享内存/块约束下的逐 head dim 重切分。
 
 > 上游源：[mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba)（BSD-3-Clause）。
 
@@ -18,7 +21,7 @@ tensor 替代方案与逐 head dim 共享内存重切分。
 
 | 分支 | 版本 | 特性要点 |
 |---|---|---|
-| `main` | 2.0.0 | MoBA 注意力完整移植：变长前向/反向内核、融合块 top-k、CSR 块选择管线、triton mean-pool（fp16）；fp16/bf16、causal、MHA/GQA/MQA、dropout、softcap、alibi |
+| `main` | 2.0.0 | MoBA 注意力完整移植：变长前向/反向内核、融合块 top-k、CSR 块选择管线、triton mean-pool（fp16）；fp16/bf16、causal、MHA/GQA/MQA、dropout |
 
 > 版本线与发布标识（含 SDK 版本）见 [AGENTS.md](AGENTS.md) 与 tags；本节只记上游版本。
 
@@ -72,6 +75,10 @@ tensor 替代方案与逐 head dim 共享内存重切分。
 |---|---|---|
 | 算子 | 10/13（76.9%） | [ops-coverage.md](mars/reports/ops-coverage.md) |
 | 函数 API | 18/23（78.3%） | [api-coverage.md](mars/reports/api-coverage.md) |
+
+功能测试套件（真卡）：**293 passed / 1 skipped / 2 xfailed**，5 个测试文件
+（[mars/tests/](mars/tests/)）；skip = bf16 mean-pool 缺口（KI-MOBA-01），
+xfail = hdim 224/256 反向 dQ 缺口（KI-MOBA-07）。
 
 > 不支持项与原因（工具链缺口 / 有意裁剪 / 上游对齐）逐条见清单文件。复现：
 > `bash mars/tests/run_all.sh`（runner 可复现门禁）。
@@ -128,12 +135,12 @@ bash mars/samples/moba_varlen_demo/run.sh
 
 ## 8. Requirements
 
-**硬件**：Mars GPU（2 卡 Mars HTHPCC 机器验证；长序列参考对拍建议每卡 64 GB 显存）。
-
-**软件门槛**：HTHPCC SDK ≥ 3.10.2（最低版本约束；确切构建版本见
-[AGENTS.md](AGENTS.md)）；Linux + Mars GPU 驱动在位。
-
-**关键依赖**（完整精确版本见依赖文件，安装见 `mars/scripts/install_deps.sh`）：
+1. **硬件**：Mars GPU（2 卡 Mars HTHPCC 机器验证；长序列参考对拍建议每卡
+   64 GB 显存）。
+2. **软件门槛**：HTHPCC SDK ≥ 3.10.2（最低版本约束；确切构建版本见
+   [AGENTS.md](AGENTS.md)）；Linux + Mars GPU 驱动在位。
+3. **关键依赖**（完整精确版本见依赖文件，安装见
+   `mars/scripts/install_deps.sh`）：
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
@@ -146,9 +153,10 @@ bash mars/samples/moba_varlen_demo/run.sh
 
 ## 9. Release 情况
 
-各版本以 tag 发布，预编译 wheel 见附件；见 [Releases](../../releases) 页。
-许可与引用：见 [LICENSE](LICENSE)（BSD-3-Clause）；若对您的研究有帮助，请引用
-原始论文：
+1. **发布形式**：各版本线以 git tag 发布，预编译 wheel 见附件——见
+   [Releases](../../releases) 页。
+2. **许可**：BSD-3-Clause（保留上游许可），见 [LICENSE](LICENSE)。
+3. **引用**：若对您的研究有帮助，请引用原始论文：
 
 ```bibtex
 @inproceedings{xiao2025optimizing,
