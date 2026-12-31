@@ -4,16 +4,19 @@
 
 ## 1. Overview
 
-FlashMoBA (Mixture of Block Attention) is a memory-efficient sparse attention
-mechanism designed to accelerate the training and inference of long-sequence
-models: it selects the top-k most relevant key blocks per query block (via a
-fused mean-pool gate + block top-k) and runs FlashAttention-2-style kernels
-only on the selected blocks. This repository ports the official
-[mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) 2.0.0
-implementation to the **Mars HTHPCC** stack as a deep port: the SM80 (32-lane
-warp, 16x8x16 MMA) execution model is rewritten for the htcore model (64-lane
-warp, 16x16x16 MMA), including row-statistics cross-lane reduction, a
-gather-tensor substitute, and per-head-dim shared-memory re-tiling.
+1. **What FlashMoBA is**: Mixture of Block Attention — a memory-efficient
+   sparse attention mechanism for long-sequence training and inference; each
+   query block selects its top-k most relevant key blocks (fused mean-pool
+   gate + block top-k) and runs FlashAttention-2-style kernels only on the
+   selected blocks.
+2. **What this repo is**: a deep port of the official
+   [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) 2.0.0
+   implementation to the **Mars HTHPCC** stack — the upstream 32-lane warp /
+   16x8x16 MMA execution model is rewritten for the htcore model (64-lane
+   warp, 16x16x16 MMA).
+3. **Key adaptations**: row-statistics cross-lane reduction, a gather-tensor
+   substitute (SDK cute lacks `make_gather_tensor`), and per-head-dim
+   shared-memory re-tiling under the 64 KB smem-per-block limit.
 
 > Upstream source: [mit-han-lab/flash-moba](https://github.com/mit-han-lab/flash-moba) (BSD-3-Clause).
 
@@ -21,7 +24,7 @@ gather-tensor substitute, and per-head-dim shared-memory re-tiling.
 
 | Branch | Version | Highlights |
 |---|---|---|
-| `main` | 2.0.0 | Full MoBA attention port: varlen fwd/bwd kernels, fused block top-k, CSR block-selection pipeline, triton mean-pool (fp16); fp16/bf16, causal, MHA/GQA/MQA, dropout, softcap, alibi |
+| `main` | 2.0.0 | Full MoBA attention port: varlen fwd/bwd kernels, fused block top-k, CSR block-selection pipeline, triton mean-pool (fp16); fp16/bf16, causal, MHA/GQA/MQA, dropout |
 
 > Version lines and release identifiers (incl. SDK version) live in
 > [AGENTS.md](AGENTS.md) and the tags; this section records upstream versions
@@ -86,6 +89,10 @@ gather-tensor substitute, and per-head-dim shared-memory re-tiling.
 | Operators | 10/13 (76.9%) | [ops-coverage.md](mars/reports/ops-coverage.md) |
 | Function API | 18/23 (78.3%) | [api-coverage.md](mars/reports/api-coverage.md) |
 
+Functional test suite (on-device): **293 passed / 1 skipped / 2 xfailed**
+across 5 test files ([mars/tests/](mars/tests/)); skip = bf16 mean-pool gap
+(KI-MOBA-01), xfail = hdim 224/256 backward dQ gap (KI-MOBA-07).
+
 > Unsupported items and reasons (toolchain gap / intentional trim / upstream
 > parity) are listed per item in the checklist files. Reproduce with
 > `bash mars/tests/run_all.sh` (runner-reproducible gate).
@@ -144,14 +151,12 @@ bash mars/samples/moba_varlen_demo/run.sh
 
 ## 8. Requirements
 
-**Hardware**: Mars GPU (verified on a 2-GPU Mars HTHPCC machine; 64 GB memory
-per GPU recommended for long-sequence reference checks).
-
-**Software baseline**: HTHPCC SDK ≥ 3.10.2 (exact build version see
-[AGENTS.md](AGENTS.md)); Linux + Mars GPU driver in place.
-
-**Key dependencies** (exact pinned versions in the dependency file; install
-via `mars/scripts/install_deps.sh`):
+1. **Hardware**: Mars GPU (verified on a 2-GPU Mars HTHPCC machine; 64 GB
+   memory per GPU recommended for long-sequence reference checks).
+2. **Software baseline**: HTHPCC SDK ≥ 3.10.2 (exact build version see
+   [AGENTS.md](AGENTS.md)); Linux + Mars GPU driver in place.
+3. **Key dependencies** (exact pinned versions in the dependency file;
+   install via `mars/scripts/install_deps.sh`):
 
 | Dependency | Version | Purpose |
 |---|---|---|
@@ -164,10 +169,12 @@ Dependency file: [mars/requirements.txt](mars/requirements.txt).
 
 ## 9. Release
 
-Released per version as tags with prebuilt wheel attachments; see the
-[Releases](../../releases) page. License and citation: see [LICENSE](LICENSE)
-(BSD-3-Clause); if this work helps your research, please cite the original
-paper:
+1. **Release model**: each version line ships as a git tag with a prebuilt
+   wheel attachment — see the [Releases](../../releases) page.
+2. **License**: BSD-3-Clause (upstream license preserved), see
+   [LICENSE](LICENSE).
+3. **Citation**: if this work helps your research, please cite the original
+   paper:
 
 ```bibtex
 @inproceedings{xiao2025optimizing,
