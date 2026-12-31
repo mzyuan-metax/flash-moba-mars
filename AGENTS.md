@@ -149,6 +149,7 @@ bf16 0.0049–0.0156；反向同量级（dV bf16 0.031 vs 0.535）；2048×1024 
 | 日期 | 场景 | 结论 | 误报定性 | 处理 |
 |---|---|---|---|---|
 | 2026-12-25 | 推送前全树审计（`mars-hpcc-github/scripts/audit.sh`，本轮功能测试闭环产物） | **AUDIT PASS**（六项：禁串/CI/运维信息/README GPU 型号/X 系型号全树/README SDK 版本号——零真命中） | 禁串扫描仅自然词误报（脚本已过滤）；`mzyuan-metax` 为白名单 org 名（clone URL 必含，判例库在案） | 源码注释 16 处 X 系型号引用泛称化为 htcore/Mars GPU 口径（纯注释改动、不影响二进制）；基准结果日志设备名泛称化（测试产物设备名泛称化纪律）；基准脚本设备名输出泛称化；复审计通过。记录入本小节 + PORT-HISTORY |
+| 2026-12-31 | README 对齐推送前审计（分支 `docs/readme-align-105`，老板对齐令 item 105 轻整备批；全树 audit.sh + commit `--text`） | **AUDIT PASS**（六项零真命中；commit message 零命中） | 无脚本误报；人工红线 2 处：README 概述上游架构编号字面量（脚本检查面外）定性 §5.2 违规→清；`mzyuan-metax` clone URL 白名单→保留 | 概述散文段序号化（EN/CN）+ 架构编号字面量改「上游 32-lane/16x8x16 MMA 执行模型」表述 + 功能节补 293 例真实口径 + 版本表去 softcap/alibi（与 §2 不支持口径对齐）；复审计通过。记录入本小节 |
 
 > 审计记录只入本小节或 ledger（`mars-hpcc-audit` §4）；README 不承载审计内容。
 
